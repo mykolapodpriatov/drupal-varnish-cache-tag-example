@@ -1,0 +1,6 @@
+services:
+  bounded_cache_tags.encoder:
+    class: Drupal\bounded_cache_tags\Cache\TagHeaderEncoder
+    arguments: [4096]
+  bounded_cache_tags.planner:
+    class: Drupal\bounded_cache_tags\Cache\InvalidationPlanner

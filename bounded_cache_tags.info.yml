@@ -1,0 +1,5 @@
+name: Bounded cache tags (demo)
+type: module
+description: Illustrative bounded cache-tag encoding and invalidation planning.
+package: Examples
+core_version_requirement: ^10 || ^11
