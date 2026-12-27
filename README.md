@@ -1,37 +1,38 @@
-# Bounded Varnish cache-tag demo
+# Bounded Cache Tags for Drupal and Varnish
 
-A small, independently reconstructed Drupal 10/11-compatible **architecture example**. It is not client source, not a production-ready purge integration, and does not claim measured production results. Created with AI assistance for a demonstration of the design. 
+A standalone Drupal 10/11-compatible reference implementation for bounded cache-tag headers and reliable reverse-proxy invalidation. The original example was developed with AI assistance, contains no client source code, and does not claim measured production results.
 
-## Problem
+## Background
 
-A page can depend on thousands of entities. Serializing every cache tag into one HTTP header can exceed infrastructure limits. Truncating the list silently loses dependencies, leaving some cached pages stale. Flushing everything on every update is expensive.
+Drupal pages can depend on thousands of entities. Serializing every cache tag into an HTTP response header may exceed infrastructure limits. Truncating the list silently discards dependencies, allowing affected pages to remain stale. Flushing the entire cache on every change is expensive.
 
-## Decision
+## Architecture
 
-1. Encode distinct tags into a space-separated header if they fit within a configurable byte budget (4096 in this example).
-2. If the tag set is too large or contains a tag outside the supported transport grammar, encode only a reserved overflow marker. Never truncate tags.
-3. On each nonempty invalidation batch, issue exact bans for supported tags and one ban for the overflow marker. Unsupported tags can only occur in overflow responses, so the marker covers them.
-4. Acknowledge the batch only if all operations succeed. Retry the whole batch when a transport operation fails; repeated bans must be idempotent.
-5. The tradeoff: changes evict all overflow responses, even unrelated ones. Normal responses retain precise invalidation. The design prioritizes bounded header size and correctness without flushing the entire cache.
+1. Encode distinct tags into a space-separated header if they fit within a configurable byte budget (4096 bytes by default).
+2. If the tag set is too large or contains a tag outside the supported transport grammar, encode only a reserved overflow marker rather than truncating the list.
+3. For each nonempty invalidation batch, issue exact bans for supported tags and one ban for the overflow marker. Unsupported tags can occur only in overflow representations, so the marker covers them.
+4. Acknowledge the batch only if all operations succeed. Retry the original batch when a transport operation fails; repeated bans must be idempotent.
 
-The reverse proxy needs matching token-boundary semantics and a dedicated trusted invalidation transport; it must not expose arbitrary BAN operations publicly. Budget is the header value size, not the total HTTP response header block. Deploy the encoder and invalidation behavior together, and clear old representations during an authorized migration. Neither live Varnish nor Drupal's response pipeline is wired by this repository.
+The trade-off is that content changes invalidate all overflow responses, even unrelated ones. Normal responses retain precise invalidation. The approach bounds header size without losing dependencies or flushing the entire cache.
 
-## Files to show
+## Installation
 
-* [TagHeaderEncoder](src/Cache/TagHeaderEncoder.php): bounded representation.
-* [BatchInvalidator](src/Cache/BatchInvalidator.php): exact and overflow invalidation, retry contract.
-* [Regression tests](tests/run.php): threshold, deduplication, unsupported tags, partial failure, retry, and simulated proxy correctness.
+The standalone PHP components require PHP 8.1 or later and have no Composer dependencies.
 
-## Run locally
+To register the services in Drupal 10 or 11, place the repository contents in `modules/custom/bounded_cache_tags` and enable the module. The module registers the tag encoder and invalidation planner; it does not automatically alter HTTP responses or send requests to a reverse proxy.
 
-Requires PHP 8.1+; no Composer dependencies for the pure-PHP tests.
+## Tests
+
+Run the deterministic regression checks:
 
 ```sh
 php tests/run.php
 ```
 
-To explore as a Drupal module, place repository contents in `modules/custom/bounded_cache_tags` and enable it. Two services register the encoder and invalidation planner; an actual proxy adapter, response integration, dispatch queue, and operational limits must be implemented for a real deployment.
+The checks cover the byte threshold, deduplication, unsupported tags, partial failures, retries, and simulated proxy invalidation. GitHub Actions runs the checks across multiple PHP versions.
 
-## Scope
+## Integration and limitations
 
-This design preserves dependency invalidation for objects cached through this representation. It does not solve concurrent response-generation versus invalidation races, network partition reconciliation, global cache generation changes, or arbitrary reverse-proxy failure modes. The in-memory transport is a test double only.
+A production integration requires a response adapter, a trusted invalidation transport, a dispatch queue, proxy-side token-boundary matching, and appropriate operational limits. The byte budget applies to the header value rather than the entire HTTP response header block. Deploy the encoder and invalidation behavior together; handle previously cached representations during an authorized migration.
+
+The design preserves dependency invalidation for objects cached through this representation. It does not solve concurrent response-generation versus invalidation races, network partition reconciliation, global cache generation changes, or arbitrary reverse-proxy failure modes. The in-memory transport is a test double; the repository is not a production-ready purge integration and has not been tested against a live Drupal/Varnish installation.
